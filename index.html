@@ -1,0 +1,226 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ders Satrancı</title>
+<meta name="claude:search" content="Ders sorulu online satranç oyunu. Taş yemek için seçilen dersten soru bilinir; her oyuncunun 10 dakikası vardır. Koyu zeminli, yeşil tahtalı.">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#302e2b;--card:#262421;--ink:#f2f1ef;--l:#ebecd0;--d:#739552;--go:#81b64c;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;font-family:Nunito,sans-serif}body{margin:0;background:var(--bg);color:var(--ink)}
+main{max-width:480px;margin:auto;padding:12px}h1{margin:4px 0 12px}
+select,input,button{font-size:16px;padding:11px;border-radius:8px;border:0;width:100%;margin:4px 0;background:var(--card);color:var(--ink)}
+button{background:var(--go);color:#1d2b10;font-weight:800;cursor:pointer}
+#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
+.s{display:flex;align-items:center;justify-content:center;font-size:10cqw;line-height:1;background:var(--l);position:relative;cursor:pointer;aspect-ratio:1}
+.s.k{background:var(--d)}.s.sel{background:#f5f682}.s.hint:after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:#0004}
+.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}.b{color:#222}
+.p{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-weight:800}
+.c{background:var(--card);padding:6px 14px;border-radius:6px;font-size:22px;font-variant-numeric:tabular-nums}.c.on{background:#fff;color:#222}
+#q{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:16px}
+#q>div{background:var(--card);border-radius:12px;padding:18px;width:100%;max-width:420px}
+[hidden]{display:none!important}
+
+.s{overflow:visible}
+.s span{display:inline-block;transition:transform .12s}
+.s.sel span{transform:scale(1.15)}
+@keyframes slide{from{transform:translate(var(--dx),var(--dy))}to{transform:none}}
+.slide{animation:slide .22s cubic-bezier(.2,.8,.3,1);z-index:3}
+@keyframes cap{0%{transform:scale(1.35)}60%{transform:scale(.85)}100%{transform:scale(1)}}
+.cap{animation:cap .3s ease-out;z-index:3}
+@keyframes ghost{to{transform:scale(.2) rotate(40deg);opacity:0}}
+.ghost{position:absolute;animation:ghost .35s ease-in forwards;pointer-events:none;z-index:2}
+@keyframes ring{from{transform:scale(.3);opacity:.9}to{transform:scale(1.6);opacity:0}}
+.s.hit:before{content:"";position:absolute;inset:10%;border-radius:50%;border:3px solid #ff5a4f;animation:ring .4s ease-out forwards;pointer-events:none}
+.s.chk{background:radial-gradient(circle,#ff4d4d 0,#e03c3c 40%,transparent 75%),var(--l)}
+.s.k.chk{background:radial-gradient(circle,#ff4d4d 0,#e03c3c 40%,transparent 75%),var(--d)}
+#board{position:relative}
+.badge{position:absolute;top:-11px;right:-11px;width:30px;height:30px;border-radius:50%;background:#e03c3c;color:#fff;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #fff;z-index:6;animation:pop .35s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+.badge.mate{width:34px;height:34px;font-size:22px}
+.badge.win{background:#81b64c;font-size:17px}
+</style></head><body><main>
+<h1>♞ Ders Satrancı</h1>
+<section id="menu">
+<label>Senin dersin<select id="subj"><option>Matematik</option><option>Fen Bilimleri</option><option>İngilizce</option><option>Sosyal Bilgiler</option></select></label>
+<label>Zorluk<select id="lvl"><option value="0">Kolay</option><option value="1" selected>Orta</option><option value="2">Zor</option></select></label>
+<button id="make">Online oyun kur</button>
+<input id="code" placeholder="Arkadaşının oda kodu" maxlength="4" autocapitalize="characters">
+<button id="join">Odaya katıl</button>
+<button id="local">Aynı telefonda iki kişi oyna</button>
+</section>
+<section id="game" hidden>
+<div class="p"><span id="n1"></span><span class="c" id="c1"></span></div>
+<div id="board"></div>
+<div class="p"><span id="n0"></span><span class="c" id="c0"></span></div>
+<p id="msg" role="status"></p>
+<button id="back">Ana menü</button>
+</section>
+<p id="err" role="alert"></p>
+</main>
+<div id="q"><div><h3 id="qt"></h3><div id="qa"></div></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),START=600000;
+// her satır: soru|doğru|yanlış|yanlış ; seviyeler ### ile ayrılır
+const BANK={
+"Fen Bilimleri":`Bitkiler besinini hangi olayla üretir?|Fotosentez|Solunum|Terleme
+Suyun formülü nedir?|H₂O|CO₂|O₂
+Güneş’e en yakın gezegen?|Merkür|Venüs|Mars
+Kanı vücuda pompalayan organ?|Kalp|Akciğer|Böbrek###Hücrenin enerji santrali?|Mitokondri|Ribozom|Koful
+Kuvvetin birimi?|Newton|Joule|Watt
+Katının doğrudan gaza geçmesi?|Süblimleşme|Buharlaşma|Yoğuşma
+DNA en çok nerede bulunur?|Çekirdek|Zar|Sitoplazma###Altının sembolü?|Au|Ag|Al
+pH değeri 2 olan madde nedir?|Asit|Baz|Nötr
+Mayoz sonunda kaç hücre oluşur?|4|2|8
+Basınç birimi?|Pascal|Newton|Volt`,
+"İngilizce":`“Kitap” İngilizcede nedir?|Book|Pen|Bag
+“Red” ne demek?|Kırmızı|Mavi|Yeşil
+“I ___ a student.”|am|is|are
+“Dog” ne demek?|Köpek|Kedi|Kuş###“Go” fiilinin geçmiş hali?|went|goed|gone
+“She ___ tennis every day.”|plays|play|playing
+“Expensive” zıt anlamlısı?|cheap|rich|heavy
+“Library” ne demek?|Kütüphane|Kitapçı|Laboratuvar###“If I ___ rich, I would travel.”|were|am|will be
+“Give up” ne demek?|Vazgeçmek|Vermek|Uyanmak
+“I have lived here ___ 2020.”|since|for|from
+“Reluctant” ne demek?|İsteksiz|Güvenilir|Rahat`,
+"Sosyal Bilgiler":`Türkiye’nin başkenti?|Ankara|İstanbul|İzmir
+Cumhuriyet hangi yıl ilan edildi?|1923|1920|1938
+En kalabalık şehrimiz?|İstanbul|Ankara|Bursa
+Pusulanın ibresi nereyi gösterir?|Kuzey|Güney|Doğu###İstanbul hangi yıl fethedildi?|1453|1071|1299
+Tamamı Türkiye’de en uzun nehir?|Kızılırmak|Fırat|Sakarya
+TBMM hangi yıl açıldı?|1920|1919|1923
+Malazgirt Savaşı yılı?|1071|1176|1402###Lozan Antlaşması yılı?|1923|1920|1922
+İlk Türk adıyla kurulan devlet?|Göktürk|Hun|Uygur
+Tanzimat Fermanı yılı?|1839|1856|1876
+Yazıyı ilk bulan uygarlık?|Sümerler|Mısırlılar|Hititler`};
+const R=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),mix=a=>a.sort(()=>Math.random()-.5);
+function question(){
+ const l=+$('lvl').value,s=$('subj').value;
+ if(s==='Matematik'){let t,v;
+  if(l===0){const a=R(5,50),b=R(5,50);t=`${a} + ${b} = ?`;v=a+b}
+  else if(l===1){const a=R(6,15),b=R(6,15);t=`${a} × ${b} = ?`;v=a*b}
+  else{const x=R(3,15),a=R(3,9),b=R(5,40);t=`${a}x + ${b} = ${a*x+b} ise x = ?`;v=x}
+  return[t,String(v),String(v+R(1,3)),String(v-R(1,3))]}
+ const list=BANK[s].split('###')[l].split('\n');return list[R(0,list.length-1)].split('|')}
+
+
+let ac,nb;
+function snd(kind){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+ const now=ac.currentTime;
+ if(!nb){nb=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+ // tahta uzerine ahsap taş vuruşu: kisa gurultu tikirtisi + ahsap govde rezonansi
+ const knock=(t0,vol,body,lp,len)=>{
+  const n=ac.createBufferSource();n.buffer=nb;
+  const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=lp;f.Q.value=.7;
+  const g1=ac.createGain();g1.gain.setValueAtTime(vol,now+t0);g1.gain.exponentialRampToValueAtTime(.001,now+t0+.035);
+  n.connect(f).connect(g1).connect(ac.destination);n.start(now+t0);n.stop(now+t0+.05);
+  const o=ac.createOscillator(),g2=ac.createGain();o.type='sine';
+  o.frequency.setValueAtTime(body*1.5,now+t0);o.frequency.exponentialRampToValueAtTime(body,now+t0+.03);
+  g2.gain.setValueAtTime(vol*.9,now+t0);g2.gain.exponentialRampToValueAtTime(.001,now+t0+len);
+  o.connect(g2).connect(ac.destination);o.start(now+t0);o.stop(now+t0+len+.02)};
+ const soft=(f,t0,d,v)=>{const o=ac.createOscillator(),g2=ac.createGain();o.type='sine';o.frequency.value=f;g2.gain.setValueAtTime(.0001,now+t0);g2.gain.linearRampToValueAtTime(v,now+t0+.02);g2.gain.exponentialRampToValueAtTime(.001,now+t0+d);o.connect(g2).connect(ac.destination);o.start(now+t0);o.stop(now+t0+d+.02)};
+ if(kind==='move'){knock(0,.55,170,2200,.09)}
+ else if(kind==='cap'){knock(0,1,105,1400,.2);knock(.045,.5,150,1800,.1)}
+ else if(kind==='check'){knock(0,.8,120,1600,.15);knock(.11,.9,120,1600,.18)}
+ else if(kind==='mate'){knock(0,1,90,1200,.3);knock(.16,1,80,1000,.4)}
+ else if(kind==='wrong'){soft(180,0,.3,.25);soft(135,.12,.4,.25)}
+ else if(kind==='right'){soft(660,0,.15,.2);soft(880,.09,.25,.2)}
+ else if(kind==='end'){soft(392,0,.4,.2);soft(523,.14,.5,.2)}
+}catch(e){}}
+let prevFen=null;
+function fx(c){
+ const sq=n=>{const f=n.charCodeAt(0)-97,r=8-+n[1];const i=me==='b'?63-(r*8+f):r*8+f;return $('board').children[i]};
+ $('board').querySelectorAll('.badge').forEach(b=>b.remove());
+ const m=g.last,fresh=prevFen!==null&&prevFen!==g.fen&&!!m;prevFen=g.fen;
+ if(fresh){
+ const to=sq(m.to),from=sq(m.from),span=to.querySelector('span');
+ if(span){const a=to.getBoundingClientRect(),b=from.getBoundingClientRect();
+  span.style.setProperty('--dx',(b.left-a.left)+'px');span.style.setProperty('--dy',(b.top-a.top)+'px');
+  span.classList.add('slide');if(/[ce]/.test(m.flags))setTimeout(()=>span.classList.replace('slide','cap'),20)}
+ if(/[ce]/.test(m.flags)){to.classList.add('hit');
+  const gh=document.createElement('span');gh.className='ghost '+(m.color==='w'?'b':'w');gh.textContent={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}[m.captured]+'\uFE0E';gh.style.fontSize='10cqw';to.append(gh);setTimeout(()=>gh.remove(),400)}
+ }
+ const mate=c.in_checkmate();
+ if(c.in_check()||mate){const t=c.turn(),ks=[];c.board().forEach((row,r)=>row.forEach((p,f)=>{if(p&&p.type==='k'&&p.color===t)ks.push('abcdefgh'[f]+(8-r))}));
+  const kd=sq(ks[0]);kd.classList.add('chk');
+  const bd=document.createElement('div');bd.className='badge'+(mate?' mate':'');bd.textContent=mate?'#':'+';kd.append(bd);
+  const wd=document.createElement('div');wd.className='badge win';wd.textContent='♛';
+  if(mate){const ws=[];c.board().forEach((row,r)=>row.forEach((p,f)=>{if(p&&p.type==='k'&&p.color!==t)ws.push('abcdefgh'[f]+(8-r))}));const w=sq(ws[0]);w.append(wd)}}
+ if(fresh)snd(mate?'mate':c.in_check()?'check':/[ce]/.test(m.flags)?'cap':'move');
+}
+let g,me,code,peer,conn,sel,busy,banned=[];
+const chess=()=>new Chess(g.fen);
+const fresh=()=>({fen:new Chess().fen(),w:START,b:START,at:Date.now(),joined:false,over:''});
+function left(c){let t=g[c];if(g.joined&&!g.over&&chess().turn()===c)t-=Date.now()-g.at;return Math.max(0,t)}
+function send(){if(conn&&conn.open)conn.send({g,now:Date.now()})}
+function save(){render();if(code){if(conn&&conn.open)send();else $('err').textContent='Bağlantı koptu, hamle gönderilemedi.'}}
+function render(){
+ if(!g)return;const c=chess(),turn=c.turn(),flip=me==='b',files='abcdefgh';
+ const hints=sel?c.moves({square:sel,verbose:true}).map(m=>m.to):[];
+ $('board').textContent='';
+ for(let i=0;i<64;i++){const n=flip?63-i:i,r=n>>3,f=n%8,sq=files[f]+(8-r),p=c.get(sq),d=document.createElement('div');
+  d.className='s'+((r+f)%2?' k':'')+(sq===sel?' sel':'')+(hints.includes(sq)?' hint':'');
+  if(p){const x=document.createElement('span');x.className=p.color;x.textContent={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}[p.type]+'\uFE0E';d.append(x)}
+  d.onclick=()=>tap(sq);$('board').append(d)}
+ const low=me==='b'?'b':'w',high=low==='w'?'b':'w',name=x=>x==='w'?'Beyaz':'Siyah';
+ $('n0').textContent=name(low)+(me?' (sen)':'');$('n1').textContent=name(high);
+ clocks();fx(c);
+ $('msg').textContent=g.over||(!g.joined?'Oda kodu: '+code+'. Arkadaşın katılınca oyun başlar.':(g.note||'')+' Sıra: '+name(turn)+(c.in_check()?'. Şah!':''));
+}
+function clocks(){if(!g)return;const t=chess().turn(),low=me==='b'?'b':'w';
+ [[0,low],[1,low==='w'?'b':'w']].forEach(([i,c])=>{const s=Math.ceil(left(c)/1000);$('c'+i).textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');$('c'+i).className='c'+(t===c&&!g.over&&g.joined?' on':'')})}
+setInterval(()=>{if(!g||g.over)return;clocks();const t=chess().turn();if(left(t)===0){g[t]=0;g.over='Süre bitti! '+(t==='w'?'Siyah':'Beyaz')+' kazandı.';$('q').style.display='none';busy=false;save()}},500);
+
+function tap(sq){
+ if(busy||!g.joined||g.over)return;const c=chess(),t=c.turn();if(me&&me!==t)return;
+ const m=sel&&c.moves({square:sel,verbose:true}).find(m=>m.to===sq);
+ if(!m){const p=c.get(sq);sel=p&&p.color===t?sq:null;return render()}
+ sel=null;
+ if(!/[ce]/.test(m.flags))return play(m);
+ const key=m.from+m.to;
+ if(banned.includes(key)){$('msg').textContent='Bu yemeyi kaçırdın, başka hamle yap.';return}
+ ask(ok=>{
+  if(g.over)return;
+  if(ok)return play(m,'Doğru, taş yendi.');
+  if(c.in_check()){banned.push(key);
+   if(c.moves({verbose:true}).every(x=>banned.includes(x.from+x.to))){g[t]=left(t);g.over='Şahtan kaçılamadı. '+(t==='w'?'Siyah':'Beyaz')+' kazandı.'}
+   else{g.note='Yanlış! Şah altındasın, başka hamle yap.';return render()}
+   return save()}
+  g[t]=left(t);g.at=Date.now();
+  const f=g.fen.split(' ');f[1]=t==='w'?'b':'w';f[3]='-';if(t==='b')f[5]=+f[5]+1;
+  g.fen=f.join(' ');g.note='Yanlış cevap, sıra geçti.';g.last=null;banned=[];save()})
+}
+function play(m,note=''){
+ const c=chess(),t=c.turn();g[t]=left(t);g.at=Date.now();
+ c.move({from:m.from,to:m.to,promotion:'q'});g.fen=c.fen();g.note=note;g.last={from:m.from,to:m.to,color:m.color,flags:m.flags,captured:m.captured||null};banned=[];
+ if(c.in_checkmate())g.over='Şah mat! '+(t==='w'?'Beyaz':'Siyah')+' kazandı.';
+ else if(c.in_draw())g.over='Berabere.';
+ save()}
+function ask(done){
+ busy=true;const[q,right,...wrong]=question();$('qt').textContent=q;$('qa').textContent='';$('q').style.display='flex';
+ mix([right,...wrong]).forEach(o=>{const b=document.createElement('button');b.textContent=o;b.onclick=()=>{$('q').style.display='none';busy=false;snd(o===right?'right':'wrong');done(o===right)};$('qa').append(b)})}
+
+function show(){$('menu').hidden=true;$('game').hidden=false;$('err').textContent='';render()}
+const PRE='derssatranci-';
+function drop(){if(peer)peer.destroy();peer=conn=null}
+function fail(t){drop();code=null;$('err').textContent=t}
+function wire(c){conn=c;
+ c.on('data',d=>{const n=d.g;n.at=Date.now()-(d.now-n.at);const first=$('game').hidden;
+  if(n.fen!==g?.fen){banned=[];sel=null}g=n;if(g.over){$('q').style.display='none';busy=false;if(!/mat/.test(g.over))snd('end')}
+  if(first)show();else render()});
+ c.on('close',()=>{if(conn===c)$('err').textContent='Rakibin bağlantısı koptu.'})}
+function online(join){
+ if(!window.Peer)return fail('Online sistem yüklenemedi. İnterneti kontrol edip sayfayı yenile.');
+ drop();$('err').textContent='Bağlanıyor…';
+ if(join){code=$('code').value.trim().toUpperCase();if(!code)return fail('Oda kodunu yaz.');
+  me='b';g=null;peer=new Peer();
+  peer.on('open',()=>{const c=peer.connect(PRE+code,{reliable:true});wire(c)})}
+ else{code=Math.random().toString(36).slice(2,6).toUpperCase();me='w';g=fresh();peer=new Peer(PRE+code);
+  peer.on('open',show);
+  peer.on('connection',c=>{if(conn){c.on('open',()=>c.close());return}wire(c);
+   c.on('open',()=>{g.joined=true;g.at=Date.now();$('err').textContent='';send();render()})})}
+ peer.on('error',e=>fail(e.type==='peer-unavailable'?'Bu kodla oda yok. Kodu kontrol et.':'Bağlanılamadı. İnterneti kontrol edip tekrar dene.'))}
+$('make').onclick=()=>online(false);$('join').onclick=()=>online(true);
+$('local').onclick=()=>{g={...fresh(),joined:true};me=code=null;show()};
+$('back').onclick=()=>{drop();g=code=me=sel=prevFen=null;$('err').textContent='';busy=false;banned=[];$('q').style.display='none';$('menu').hidden=false;$('game').hidden=true};
+</script></body></html>
